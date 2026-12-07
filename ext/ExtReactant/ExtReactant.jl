@@ -201,6 +201,18 @@ function Effort.apply_AP(
     method::InterpolationMethod=Effort.Cubic(),
 )
     n_cols = size(mono, 2)
+    # For the 8 EFT columns (or spectrum + 8 columns), tracing the small
+    # column loop gives a faster CPU executable. Keep the batched path for
+    # other widths rather than unrolling arbitrarily large tables.
+    if method isa Effort.Cubic && n_cols in (8, 9) &&
+       mono isa Reactant.TracedRArray && quad isa Reactant.TracedRArray && hexa isa Reactant.TracedRArray
+        size(mono) == size(quad) == size(hexa) || throw(DimensionMismatch("multipole table sizes must match"))
+        cols = ntuple(n_cols) do j
+            Effort.apply_AP(k_input, k_output, mono[:, j], quad[:, j], hexa[:, j],
+                q_par, q_perp; n_GL_points, method)
+        end
+        return ntuple(ell -> hcat(map(col -> col[ell], cols)...), 3)
+    end
     nk = length(k_output)
     nodes, weights = Effort.gausslobatto(n_GL_points * 2)
     μ_nodes = nodes[1:n_GL_points]

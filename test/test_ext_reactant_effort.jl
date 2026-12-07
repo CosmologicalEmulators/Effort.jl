@@ -55,6 +55,34 @@ using Effort
             @test matrix_method.module === Effort
         end
 
+        @testset "Compiled cubic matrix AP: 8 and 9 distinct columns" begin
+            function matrix_ap(x, a, b, c, ki, ko)
+                return Effort.apply_AP(ki, ko, a .* sum(x[1:1]), b, c,
+                    sum(x[2:2]), sum(x[3:3]); n_GL_points=6)
+            end
+            matrix_loss(args...) = sum(sum(abs2, y) for y in matrix_ap(args...))
+            matrix_grad(x, args...) = only(Enzyme.gradient(Reverse, v -> matrix_loss(v, args...), x))
+            for n in (8, 9)
+                tables = ntuple(l -> hcat([sin.((j+l) .* k_input) .+ j/l for j in 1:n]...), 3)
+                args = (tables..., k_input, k_output)
+                inputs = Reactant.to_rarray.(args)
+                xs = ([0.8, 1.03, 0.97], [1.2, 0.98, 1.01])
+                x0 = Reactant.to_rarray(first(xs))
+                predict = Reactant.@compile sync=true donated_args=:none matrix_ap(x0, inputs...)
+                grad = Reactant.@compile sync=true donated_args=:none matrix_grad(x0, inputs...)
+                for x in (xs..., first(xs))
+                    xd = Reactant.to_rarray(x)
+                    out = predict(xd, inputs...)
+                    ref = matrix_ap(x, args...)
+                    for ell in 1:3
+                        @test size(out[ell]) == (length(k_output), n)
+                        @test Array(out[ell]) ≈ ref[ell] rtol=1e-9 atol=1e-9
+                    end
+                    @test Array(grad(xd, inputs...)) ≈ ForwardDiff.gradient(v -> matrix_loss(v, args...), x) rtol=1e-8 atol=1e-8
+                end
+            end
+        end
+
         function ap_window_outputs(mono, quad, hexa, k_input, k_output, q_par, q_perp, W)
             p0, p2, p4 = Effort.apply_AP(
                 k_input,
